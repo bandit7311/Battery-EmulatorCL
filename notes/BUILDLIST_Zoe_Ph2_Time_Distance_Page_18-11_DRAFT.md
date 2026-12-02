@@ -570,3 +570,60 @@ Zwei Beobachtungen auf der Advanced-Seite, fuer spaeter vorgemerkt:
 - **Zellchemie-Name in der Legende** (Nutzer-Wunsch): erst als Beschriftung direkt im Chart versucht (oben rechts neben dem Kurvenende), auf Korrektur des Nutzers wieder entfernt und stattdessen in die Legendenzeile unter dem Chart aufgenommen: "LG E78 cell voltage (3413-4154 mV, own scale, min/max = edge)".
 - Alle Texte der Mockup-Seite auf Englisch (Titel, Hinweiszeile, Legende), wie der Rest der echten Seite.
 - Noch nicht gebaut, wartet auf "bauen".
+
+## Zum Bauen vorgemerkt (02.12., Nutzer-Konzept, Punkt 5): Automatische Balancing-Ausloesung ueber Nicht-Lade-Fenster, SOC-Fenster und Peak-Catcher
+
+**Anlass:** Nutzer-Skizze (handgezeichnet) mit den Feldern Enable, PV only, SOC MIN %, SOC MAX %, No Charge Window Start/Stop, Catch % Balancing Flags, Sleep, Cycles. Per Artifact-Mockup oberhalb der roten Balancing-Box platziert (`https://claude.ai/artifact/DQ39gkiFhWcs97N8EGzPy1`, Version 14, eine Zeile, Go sleep/Wake up dabei auf Wunsch uebereinander statt nebeneinander gestellt) und anschliessend in mehreren Chat-Runden funktional bis ins Detail durchgesprochen (noch kein Code, reines Konzept). Komplettes Konzept, wie unten beschrieben, in der Bauliste festgehalten, damit nichts verloren geht.
+
+### 1. Felder (alle Werte in NVM zu sichern)
+| Feld | Bedeutung | Grenzen |
+|---|---|---|
+| Enable | Hauptschalter fuer die Automatik unter 3. | -- |
+| PV only | **Bedeutung folgt spaeter vom Nutzer** | -- |
+| SOC min % | untere Pack-SOC-Grenze fuer Block B | Feldwert min. 30 |
+| SOC max % | obere Pack-SOC-Grenze fuer Block B | Feldwert max. 90 |
+| No charge window Start/Stop | automatisch erfasste Ausgabefelder (Minuten) | -- |
+| Catch % Balancing flags | Schwellwert fuer Puls A (Prozent von 96 Zellen) | -- |
+| Sleep (min) | Laenge eines Zyklus in Block B | max. 60 |
+| Cycles | Anzahl Zyklen in Block B | max. 5 |
+
+### 2. Erfassung von No-charge-window Start/Stop
+- Laeuft **immer**, unabhaengig von Enable.
+- Basis: der bestehende interne Minuten-Tageszaehler (`clock_days`/`clock_minutes_in_day()`, aus der "Time since first installation"-Funktion) -- **keine echte Uhrzeit**, Nullpunkt haengt vom Boot-Zeitpunkt des Emulators ab.
+- **Start** = Zeitpunkt, an dem der Akku von Laden auf reines Entladen wechselt.
+- **Stop** = Zeitpunkt, an dem er wieder anfaengt zu laden.
+- Start kann groesser als Stop sein (Fenster ueberspannt den Rollover 1440->0 des Zaehlers, keine Mitternacht, rein zaehlerbedingt). Jede Auswertung muss wraparound-sicher sein: bei Start > Stop gilt "im Fenster", wenn `jetzt >= Start ODER jetzt < Stop` (nicht die normale `Start <= jetzt < Stop`-Pruefung).
+- **Reboot** setzt Start **und** Stop auf 0 zurueck. Trotz aktivem Enable laufen dann keine Sleep-Zyklen (weder Puls A noch Block B), bis wieder ein vollstaendiges Fenster neu erfasst wurde.
+
+### 3. Automatik (nur bei Enable)
+
+**3a. Peak-Catcher -- Puls A**
+- Vergleicht laufend den bestehenden Forecast ("Balancing now requested will end up in X cells balancing", `count_cells_that_would_balance_now()`) als **Prozent von 96** gegen den eingestellten **Catch-%**-Schwellwert. Der Forecast haengt an der SOC der schwaechsten Zelle (roter Punkt auf der v29-Kurve).
+- Bei Erreichen des Schwellwerts: nicht sofort reagieren, sondern abwarten, bis der Wert sein Maximum ueberschritten hat und **wieder faellt**.
+- **Keine Debounce-/Rauschfilterung geplant** (Nutzer-Entscheidung): einfach live testen, bei 70-80 von 96 betroffenen Zellen faellt einzelnes Rauschen nicht ins Gewicht.
+- Bei erkanntem Peak-und-Abfall: fester, einmaliger Puls -- **30 s Sleep (Modus 0), direkt gefolgt von 30 s BMS-off**. Feste Sekundenwerte, unabhaengig von den Feldern "Sleep (min)"/"Cycles" (die gehoeren zu Block B).
+- **SOC-min/max spielt fuer Puls A keine Rolle** (Nutzer-Entscheidung, 02.12.) -- gilt nur fuer Block B.
+- Unabhaengig vom Nicht-Lade-Fenster, erwartungsgemaess meist tagsueber waehrend des Ladens (Nutzer: "in der Hoffnung dass tagsueber beim Laden der Peak-Catcher-Puls kommt").
+- Kann **mehrfach am selben Tag** ausloesen (neuer Puls A nach abgeschlossenem Block B), solange dadurch kein weiterer Block-B-Zyklus ausserhalb des Nicht-Lade-Fensters (in die Ladezeit) fallen wuerde.
+
+**3b. Block B -- zentrierter Sleep-Block**
+- **Startvoraussetzung** (nicht nur Abbruchbedingung, Nutzer-Praezisierung 02.12.): Pack-SOC (`battery_soc`, nicht Einzelzellen-SOC) muss schon **innerhalb** SOC-min/SOC-max liegen, sonst kein Start.
+- Besteht aus **Cycles x Sleep(min)** Zyklen, jeweils normaler **Sleep Modus 0**, luekenlos hintereinander.
+- Gesamtlaenge = Cycles x Sleep(min), **mittig ins Nicht-Lade-Fenster** gelegt. Durchgerechnetes Beispiel (Skript-verifiziert): Fenster 480-1200 (720 min), 3x60 min -> Gesamtblock 180 min, zentriert bei 840 -> Block 750-930, Einzelzyklen 750-810 / 810-870 / 870-930.
+- Kommt der Peak zu spaet fuer die urspruengliche Zentrierung: Block nach hinten verschieben, aber **nur vollstaendige Zyklen**, die noch ganz vor "Stop" liegen (kein Zyklus darf in die Ladezeit hineinlaufen).
+- Passt kein einziger vollstaendiger Zyklus mehr hinein: Block wird **fuer das naechste Vorkommen des Nicht-Lade-Fensters neu zentriert** (nicht ein starres +1440 min auf den verspaeteten Wert, sondern komplette Neuberechnung der Zentrierung fuer das naechste Fenster).
+- **Einmal geplant, bleibt der Block fix** (Nutzer-Entscheidung, 02.12.) -- keine Neuberechnung mehr, auch wenn sich Start/Stop danach durch neue Messungen verschieben.
+- **Zwischen den Zyklen** (bei jedem Aufwachen): pruefen, ob noch Balancing-Flags gesetzt sind **und** ob Pack-SOC noch innerhalb SOC-min/SOC-max liegt. Trifft eine Bedingung zu (keine Flags mehr ODER ausserhalb SOC-Bereich): restliche Zyklen **abbrechen**.
+- **Enable waehrend eines laufenden Zyklus ausgeschaltet:** der laufende Zyklus laeuft noch zu Ende (kein Sofort-Abbruch).
+- **Manuelle "Go sleep"/"Wake up"-Knoepfe:** keine Sperre eingeplant -- der Nutzer bedient sie waehrend der Automatik einfach nicht ("die verschwinden eh wenn wir mit allem fertig sind").
+- Nach Abschluss oder Abbruch von Block B: Puls A (3a) wird wieder scharf.
+
+### 4. Offen
+- **PV only**: Bedeutung folgt spaeter vom Nutzer.
+
+### 5. Geplanter technischer Ansatz (noch nicht umgesetzt)
+- Neue NVM-Felder nach bestehendem Muster (wie `ZOEBCCELL`, `ZOEINVDELAY`): z. B. `ZOEBALEN`, `ZOEBALPV`, `ZOESOCMIN`, `ZOESOCMAX`, `ZOECATCHPCT`, `ZOEBALSLEEPMIN`, `ZOEBALCYCLES`.
+- Eigene kleine Zustandsmaschine fuer Puls A + Block B (aehnliches Muster wie `CcpActivity`/`SleepState`), getickt aus `transmit_can()` wie die anderen `handle_*()`-Funktionen.
+- Wiederverwendung bestehender Bausteine statt Neubau: `count_cells_that_would_balance_now()` fuer den Forecast, normaler Sleep-Modus-0-Mechanismus fuer jeden Block-B-Zyklus, `clock_days`/`clock_minutes_in_day()` fuer die Fenster-Mathematik.
+- Fenster-Platzierung (Zentrierung, Verschiebung, Neu-Zentrierung bei Nichtpassen) als eigene, reine, leicht testbare Funktion (wie `curve_dot_xy()` oder `band_centipercent()`).
+- Noch nicht gebaut, wartet auf Klaerung von "PV only" und auf "bauen".
