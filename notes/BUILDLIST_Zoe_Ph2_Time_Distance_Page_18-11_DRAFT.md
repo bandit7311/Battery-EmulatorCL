@@ -558,3 +558,7 @@ Zwei Beobachtungen auf der Advanced-Seite, fuer spaeter vorgemerkt:
 - **Fehlende Absicherung:** `handle_pid()` uebernimmt `POLL_AVG_TEMP`/`POLL_MIN_TEMP`/`POLL_MAX_TEMP` ungeprueft (`RENAULT-ZOE-GEN2-BATTERY.cpp:1694-1700`) -- anders als `POLL_MAX_CELL_VOLTAGE`/`POLL_MIN_CELL_VOLTAGE` (`> 500`-Pruefung), die 0x5xx-Zellspannungs-Broadcasts (2500-4500 mV-Fenster) oder `0x0F8` nach dem Aufwachen (`startup_counter`, "the battery sends a few messages with wrong data on startup"). Nur der `!= 920`-Check beim Uebertragen in den Datalayer filtert den Initialwert, keinen echten-aber-falschen Wert.
 - **Entschieden (nicht ein einfacher Wertebereich!):** Ein reiner Plausibilitaets-Wertebereich (wie bei Zellspannung) waere hier **sicherheitskritisch falsch** -- ein echter 87°C-Thermal-Runaway-Fall ist genau das, was `EVENT_BATTERY_OVERHEAT` erkennen soll, im Gegensatz zu Zellspannung (chemisch hart begrenzt, ausserhalb immer Messfehler) waere ein hoher Temperaturwert nicht per se unplausibel. Stattdessen: Temperatur-PIDs an denselben bestehenden Start-Filter wie `0x0F8` haengen (Werte kurz nach dem Aufwachen/Neustart verwerfen, nicht dauerhaft einen Bereich ausschliessen).
 - **Noch nicht gebaut**, auf Wunsch des Nutzers nur vorgemerkt.
+
+## Zum Bauen vorgemerkt (02.12., Nutzer-Vorgabe, Punkt 3): Schlafzeit-Obergrenze auf 10800 s erhoehen
+- `SLEEP_SECONDS_MAX` (`RENAULT-ZOE-GEN2-BATTERY.h:48`) aktuell `3600` (1 h) -- soll auf `10800` (3 h) angehoben werden. Passt als `uint16_t` (max. 65535) ohne Typaenderung.
+- Noch nicht gebaut, wartet auf "bauen".
