@@ -562,3 +562,10 @@ Zwei Beobachtungen auf der Advanced-Seite, fuer spaeter vorgemerkt:
 ## Zum Bauen vorgemerkt (02.12., Nutzer-Vorgabe, Punkt 3): Schlafzeit-Obergrenze auf 10800 s erhoehen
 - `SLEEP_SECONDS_MAX` (`RENAULT-ZOE-GEN2-BATTERY.h:48`) aktuell `3600` (1 h) -- soll auf `10800` (3 h) angehoben werden. Passt als `uint16_t` (max. 65535) ohne Typaenderung.
 - Noch nicht gebaut, wartet auf "bauen".
+
+## Zum Bauen vorgemerkt (02.12., Nutzer-Vorgabe, Punkt 4): Zellspannungskurve (E78 OCV) in die Totband-Box einblenden
+- **Anlass:** Mockup-Wunsch, in die bestehende "Required difference to the weakest cell"-Kurve (v29, `get_uds_info_html()`) zusaetzlich die Lade-/Entladekennlinie der LG-E78-Zelle einzuzeichnen, um SOC-Band und Zellspannung in einer Box gemeinsam zu sehen.
+- **Per Artifact-Mockup abgestimmt** (mehrere Korrekturschleifen, Artifact `https://claude.ai/artifact/DQ39gkiFhWcs97N8EGzPy1`, aktuell Version 9): exakte 1:1-Kopie der echten Box/Kurve, zusaetzlich eine gelbe Kurve aus der echten `OCV_MV[101]`-Tabelle, duenn (`stroke-width='1'`), durchgehend (kein Dash, auf Wunsch von gestrichelt umgestellt, damit die Buckel der Kennlinie besser sichtbar sind).
+- **Eigene Y-Skala der gelben Kurve**, links beschriftet mit genau 3 Werten (Minimum/Mitte/Maximum), auf Wunsch auf das sichtbare Fenster der Kurve selbst angepasst, nicht auf die volle Tabelle (0-100 % SOC): `VMIN = OCV_MV[5] = 3413 mV`, `VMAX = OCV_MV[99] = 4154 mV` (die Kurve ist wie die Produktionskurve selbst auf SOC 5-99 % geclippt, `curve_dot_xy()`) -- beide Werte liegen exakt am Rand der Box (y=86 unten, y=8 oben). Mittellabel 3750 mV.
+- Alle Texte der Mockup-Seite auf Englisch (Titel, Hinweiszeile, Legende), wie der Rest der echten Seite.
+- Noch nicht gebaut, wartet auf "bauen".
