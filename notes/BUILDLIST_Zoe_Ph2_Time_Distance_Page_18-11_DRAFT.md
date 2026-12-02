@@ -553,17 +553,17 @@ Zwei Beobachtungen auf der Advanced-Seite, fuer spaeter vorgemerkt:
 - **Befund (live getestet):** Alle CCP-Versuche (CONNECT einzeln, Testsequenz) liefern "sent, no answer (timeout)" -- bestaetigt, was `ccp_flash_readout.md` schon vorhersagte: `0x300/0x301` laufen auf dem **internen BMS-CAN** zwischen MCPU und den 12 CSC-Modulen, nicht auf dem externen LBC<>EVC-Bus, an dem der Emulator haengt. Kein Fehler im Code -- der Kanal ist von hier aus schlicht nicht erreichbar.
 - **Entscheidung des Nutzers:** Geraet wieder auf v30-Software zurueckgesetzt (ohne die CCP-Box). Das v31-Feature wird **nicht geloescht**, sondern fuer einen spaeteren Moment zurueckgestellt (z.B. falls je ein echter Zugang zum internen Bus moeglich wird) -- Source Code, Mockup-Design (Artifact `https://claude.ai/artifact/GwiHyomUYL7o5vc8JR9Tqu`) und Testergebnisse bleiben wie oben dokumentiert und im Patch `zoe_komplett_v31.patch` erhalten.
 
-## Offen (noch nicht gebaut): Temperatur-PIDs ohne Start-Filter -- echter BATTERY_OVERHEAT-Fehlalarm
+## Offen -- GEBAUT 02.12. als Teil von v33 (siehe dort), Temperatur-PIDs ohne Start-Filter -- echter BATTERY_OVERHEAT-Fehlalarm
 - **Befund (01.12., echtes Events-Log):** Nach einem BMS-Neustart meldete das System `BATTERY_OVERHEAT` (ERROR, 87,0°C, Rohwert `battery_max_temp=2032` zurueckgerechnet) und `BATTERY_TEMP_DEVIATION_HIGH` (WARNING, 68,0°C Abweichung) -- beides eindeutig unplausible Werte, kein echter Hitzefall. `system_status` wird dadurch auf `FAULT` gesetzt (ERROR-Level-Events, `events.cpp:update_bms_status()`), was die Leistung unabhaengig von unserer Sleep/Wake-Pause-Logik auf 0 zwingt (`safety.cpp:388-391`) -- das ist vermutlich (nicht abschliessend bewiesen) die eigentliche Ursache fuer die zuvor beobachteten "Inverter reaktiviert sich nicht"-Faelle, nicht die Sleep-Zustandsmaschine selbst (die wurde durchgetestet, siehe oben, und fand keinen Fehler).
 - **Fehlende Absicherung:** `handle_pid()` uebernimmt `POLL_AVG_TEMP`/`POLL_MIN_TEMP`/`POLL_MAX_TEMP` ungeprueft (`RENAULT-ZOE-GEN2-BATTERY.cpp:1694-1700`) -- anders als `POLL_MAX_CELL_VOLTAGE`/`POLL_MIN_CELL_VOLTAGE` (`> 500`-Pruefung), die 0x5xx-Zellspannungs-Broadcasts (2500-4500 mV-Fenster) oder `0x0F8` nach dem Aufwachen (`startup_counter`, "the battery sends a few messages with wrong data on startup"). Nur der `!= 920`-Check beim Uebertragen in den Datalayer filtert den Initialwert, keinen echten-aber-falschen Wert.
 - **Entschieden (nicht ein einfacher Wertebereich!):** Ein reiner Plausibilitaets-Wertebereich (wie bei Zellspannung) waere hier **sicherheitskritisch falsch** -- ein echter 87°C-Thermal-Runaway-Fall ist genau das, was `EVENT_BATTERY_OVERHEAT` erkennen soll, im Gegensatz zu Zellspannung (chemisch hart begrenzt, ausserhalb immer Messfehler) waere ein hoher Temperaturwert nicht per se unplausibel. Stattdessen: Temperatur-PIDs an denselben bestehenden Start-Filter wie `0x0F8` haengen (Werte kurz nach dem Aufwachen/Neustart verwerfen, nicht dauerhaft einen Bereich ausschliessen).
 - **Noch nicht gebaut**, auf Wunsch des Nutzers nur vorgemerkt.
 
-## Zum Bauen vorgemerkt (02.12., Nutzer-Vorgabe, Punkt 3): Schlafzeit-Obergrenze auf 10800 s erhoehen
+## GEBAUT 02.12. als Teil von v33 (siehe dort) -- Punkt 3: Schlafzeit-Obergrenze auf 10800 s erhoehen
 - `SLEEP_SECONDS_MAX` (`RENAULT-ZOE-GEN2-BATTERY.h:48`) aktuell `3600` (1 h) -- soll auf `10800` (3 h) angehoben werden. Passt als `uint16_t` (max. 65535) ohne Typaenderung.
 - Noch nicht gebaut, wartet auf "bauen".
 
-## Zum Bauen vorgemerkt (02.12., Nutzer-Vorgabe, Punkt 4): Zellspannungskurve (E78 OCV) in die Totband-Box einblenden
+## GEBAUT 02.12. als Teil von v33 (siehe dort) -- Punkt 4: Zellspannungskurve (E78 OCV) in die Totband-Box einblenden
 - **Anlass:** Mockup-Wunsch, in die bestehende "Required difference to the weakest cell"-Kurve (v29, `get_uds_info_html()`) zusaetzlich die Lade-/Entladekennlinie der LG-E78-Zelle einzuzeichnen, um SOC-Band und Zellspannung in einer Box gemeinsam zu sehen.
 - **Per Artifact-Mockup abgestimmt** (mehrere Korrekturschleifen, Artifact `https://claude.ai/artifact/DQ39gkiFhWcs97N8EGzPy1`, aktuell Version 11): exakte 1:1-Kopie der echten Box/Kurve, zusaetzlich eine gelbe Kurve aus der echten `OCV_MV[101]`-Tabelle, duenn (`stroke-width='1'`), durchgehend (kein Dash, auf Wunsch von gestrichelt umgestellt, damit die Buckel der Kennlinie besser sichtbar sind).
 - **Eigene Y-Skala der gelben Kurve**, links beschriftet mit genau 3 Werten (Minimum/Mitte/Maximum), auf Wunsch auf das sichtbare Fenster der Kurve selbst angepasst, nicht auf die volle Tabelle (0-100 % SOC): `VMIN = OCV_MV[5] = 3413 mV`, `VMAX = OCV_MV[99] = 4154 mV` (die Kurve ist wie die Produktionskurve selbst auf SOC 5-99 % geclippt, `curve_dot_xy()`) -- beide Werte liegen exakt am Rand der Box (y=86 unten, y=8 oben). Mittellabel 3750 mV.
@@ -571,7 +571,7 @@ Zwei Beobachtungen auf der Advanced-Seite, fuer spaeter vorgemerkt:
 - Alle Texte der Mockup-Seite auf Englisch (Titel, Hinweiszeile, Legende), wie der Rest der echten Seite.
 - Noch nicht gebaut, wartet auf "bauen".
 
-## Zum Bauen vorgemerkt (02.12., Nutzer-Konzept, Punkt 5): Automatische Balancing-Ausloesung ueber Nicht-Lade-Fenster, SOC-Fenster und Peak-Catcher
+## GEBAUT 02.12. als Teil von v33 (siehe dort) -- Punkt 5: Automatische Balancing-Ausloesung ueber Nicht-Lade-Fenster, SOC-Fenster und Peak-Catcher
 
 **Anlass:** Nutzer-Skizze (handgezeichnet) mit den Feldern Enable, PV only, SOC MIN %, SOC MAX %, No Charge Window Start/Stop, Catch % Balancing Flags, Sleep, Cycles. Per Artifact-Mockup oberhalb der roten Balancing-Box platziert (`https://claude.ai/artifact/DQ39gkiFhWcs97N8EGzPy1`, Version 14, eine Zeile, Go sleep/Wake up dabei auf Wunsch uebereinander statt nebeneinander gestellt) und anschliessend in mehreren Chat-Runden funktional bis ins Detail durchgesprochen (noch kein Code, reines Konzept). Komplettes Konzept, wie unten beschrieben, in der Bauliste festgehalten, damit nichts verloren geht.
 
@@ -627,3 +627,36 @@ Zwei Beobachtungen auf der Advanced-Seite, fuer spaeter vorgemerkt:
 - Wiederverwendung bestehender Bausteine statt Neubau: `count_cells_that_would_balance_now()` fuer den Forecast, normaler Sleep-Modus-0-Mechanismus fuer jeden Block-B-Zyklus, `clock_days`/`clock_minutes_in_day()` fuer die Fenster-Mathematik.
 - Fenster-Platzierung (Zentrierung, Verschiebung, Neu-Zentrierung bei Nichtpassen) als eigene, reine, leicht testbare Funktion (wie `curve_dot_xy()` oder `band_centipercent()`).
 - Noch nicht gebaut, wartet auf Klaerung von "PV only" und auf "bauen".
+
+## v33 (02.12., auf Wunsch gebaut, "wir bauen alle Punkte 2-5"): Temperatur-Startfilter, Schlafzeit-Obergrenze, E78-OCV-Kurve, automatische Balancing-Ausloesung
+
+**Basis:** v30 (Punkt 1/v31 CCP bewusst ausgenommen, bleibt zurueckgestellt). Worktree sauber auf v30 zurueckgesetzt (`git checkout --` der 7 Dateien, Loeschen der 4 neuen Dateien, `zoe_komplett_v30.patch` neu angewendet) und 764/763/1 gegengeprueft, bevor etwas Neues gebaut wurde.
+
+### Punkt 2: Temperatur-PIDs an den bestehenden `0x0F8`-Startfilter gehaengt
+- Wie in der Bauliste entschieden: `POLL_AVG_TEMP`/`POLL_MIN_TEMP`/`POLL_MAX_TEMP` (`handle_pid()`) uebernehmen den Wert jetzt nur noch, wenn `startup_counter >= 50` (derselbe Zaehler, der schon `0x0F8` filtert) -- kein neuer, eigener Zaehler, exakt wie vorgemerkt.
+- **Tests:** 2 neu -- vor Erreichen des Filters wird ein plausibel aussehender Fehlwert (2032, der reale Fall aus dem Events-Log) verworfen, die Standardwerte (920) bleiben stehen; nach 50 simulierten `0x0F8`-Frames wird derselbe Wert uebernommen.
+
+### Punkt 3: `SLEEP_SECONDS_MAX` 3600 -> 10800
+- Eine Zeile (`RENAULT-ZOE-GEN2-BATTERY.h`). Kein Test noetig/vorhanden, der die alte Zahl 3600 hart pruefte.
+
+### Punkt 4: LG-E78-Zellspannungskurve in die echte "Required difference to the weakest cell"-Box
+- 1:1 wie im freigegebenen Artifact-Mockup (`https://claude.ai/artifact/DQ39gkiFhWcs97N8EGzPy1`) umgesetzt: `viewBox` von `'0 0 320 112'` auf `'-28 0 348 112'` verbreitert, gelbe Kurve als Literal-Polyline (wie die blaue Kurve selbst: haengt nur an der festen `OCV_MV`-Tabelle, per Skript einmalig berechnet, nicht zur Laufzeit), 3 gelbe Y-Achsenbeschriftungen (3413/3750/4154, eigene Skala auf das sichtbare Fenster s=5..99 bezogen), Legende mit beiden Kurven unter dem Chart ("LG E78 cell voltage ...").
+- **Tests:** bestehender Test `Page_shows_the_totband_curve_with_a_dot_at_the_weakest_cells_soc` um das neue `viewBox` und die neue Kurve/Legende erweitert (vorher pruefte er noch das alte, schmalere `viewBox`).
+
+### Punkt 5: Automatische Balancing-Ausloesung (Enable/PV only/SOC-Fenster/Nicht-Lade-Fenster/Catch %/Sleep/Cycles)
+- **Neue Zeile** oberhalb der roten Box, 1:1 wie im Mockup (Version 14) abgestimmt: Enable, PV only (Platzhalter, in NVM gespeichert, ohne Wirkung), SOC min %, SOC max %, No charge window Start/Stop (reine Ausgabe), Catch % Balancing flags, Sleep (min), Cycles -- alle mit "Set"-Knopf wie die uebrigen Zahlenfelder der Seite (anders als im statischen Mockup). "Go sleep"/"Wake up" wie im Mockup jetzt uebereinander statt nebeneinander.
+- **Neue NVM-Felder:** `ZOEBALEN`, `ZOEBALPV`, `ZOESOCMIN`, `ZOESOCMAX`, `ZOECATCHPCT`, `ZOEBALSLEEPMIN`, `ZOEBALCYCLES`.
+- **No-charge-window-Erfassung** (`update_no_charge_window()`, aus `update_values()`, also immer, unabhaengig von Enable): Start/Stop als Flankenerkennung auf `datalayer.battery.status.current_dA` (negativ = Entladen, bestaetigt in `Software.cpp:436`), in Minute-des-Tages (`clock_minutes_in_day()`).
+- **Puls A** (`handle_balancing_auto()`, eigene Zustandsmaschine `BalancingAutoState`, bewusst unabhaengig von `SleepState`/`sleep_mode`, siehe Kommentar im Header): Forecast (`count_cells_that_would_balance_now()`, jetzt auch aus `update_values()`-Pfad aufgerufen, nicht mehr nur beim Seitenaufruf) als Prozent von 96 gegen `balancing_catch_percent`; bei erkanntem Peak-und-Abfall fester Puls 30 s Sleep + 30 s BMS-off (`bms_power_off()`/`bms_power_on()`, wie bei den bestehenden Sleep-Modi 3/4). Keine Entprellung (Nutzer-Entscheidung).
+- **Block B** (`schedule_block_b()`, reine, fuer sich testbare Platzierungsfunktion): zentriert `Cycles x Sleep(min)` Zyklen ins Nicht-Lade-Fenster, verschiebt nach hinten bei spaetem Puls (nur vollstaendige Zyklen), zentriert komplett neu fuers naechste Fenster-Vorkommen, falls kein Zyklus mehr passt. Start- und Abbruchbedingung: Pack-SOC (`real_soc`) innerhalb SOC-min/SOC-max.
+- **Zwei echte Fehler beim Bauen gefunden und behoben (nicht nur Test-Artefakte):**
+  1. **Verschobener Bezugspunkt bei aktivem Tageszaehler:** `clock_day_start_ms` (fuer `clock_minutes_in_day()`) wird von `advance_clock()` um genau einen Tag verschoben, sobald `clock_days` (Time-since-first-installation) laeuft -- das veraendert `% 1440` nicht, zerstoert aber jede absolute (nicht umlaufende) Minutenzaehlung, die Block B fuer Zeitraeume > 24 h braucht. Fix: neuer, **nie verschobener** Referenzpunkt `balancing_epoch_ms` (einmal in `count_boot()` gesetzt wie `clock_day_start_ms`, zusaetzlich mitgefuehrt bei der bewussten Neustart-Taste `set_days()`/`clock_restart_requested`, aber **nicht** bei `advance_clock()`s automatischen Tagesspruengen).
+  2. **Minute 0 als gueltiger, aber wie "nicht erfasst" behandelter Wert:** Start/Stop wurden zunaechst ueber `== 0` als "nicht erfasst" erkannt -- Minute 0 ist aber ein echter, moeglicher Erfassungszeitpunkt. Fix: eigene Flags `no_charge_window_start_captured`/`..._stop_captured` statt Wertvergleich.
+- **Bekannte Einschraenkung (dokumentiert, nicht behoben):** wartet Block B auf die SOC-Vorbedingung, gibt es keinen Timeout -- laeuft das Nicht-Lade-Fenster ab, bevor die SOC je passt, bleibt der Plan einfach bestehen und wird nie gestartet (kein automatisches Verwerfen). Ebenso: passt der konfigurierte Block (Cycles x Sleep) nicht einmal in ein frisch zentriertes naechstes Fenster, wird nur **einmal** neu versucht, dann aufgegeben (kein endloses Weiterschieben).
+- **Tests:** 6 neu -- Einstellungszeile samt Vorgabewerten, No-charge-window-Erfassung (Start/Stop/Ignorieren derselben Richtung, per `give_days_and_distance()` auf einen bekannten Zeitnullpunkt gestellt), Puls A loest bei Peak-und-Abfall aus (nicht beim blossen Steigen), Block B wartet auf die SOC-Vorbedingung, Block B zentriert sich korrekt und fuehrt beide geplanten Zyklen durch. Zeitspruenge (teils > 24 h) mit `jump_ms()` (ein Tick), exakte Werte vorab per Python-Nachbau derselben Zustandsmaschine verifiziert, nicht im Kopf gerechnet.
+- Bestehende statische Felder (`balancing_auto_enabled` usw.) in `SetUp()`/`TearDown()` der Testfixture auf die Standardwerte zurueckgesetzt (wie bei den uebrigen Einstellungen), sonst haetten sie andere Tests verschmutzt.
+
+### Gesamtergebnis
+- **772 Tests (771 bestanden, 1 uebersprungen wie immer)**, stabil auch mit `--gtest_shuffle` (3 verschiedene Seeds gegengeprueft). clang-format sauber.
+- **Patch** `zoe_komplett_v33.patch` (11 Dateien gegen dala v13.6.0, 5997 Zeilen), verifiziert mit `git apply --check -R`. Ersetzt v30 (v31/CCP bleibt separat im eigenen, zurueckgestellten Patch erhalten).
+- ESP32-Build (`-Werror`) nicht gelaufen.
