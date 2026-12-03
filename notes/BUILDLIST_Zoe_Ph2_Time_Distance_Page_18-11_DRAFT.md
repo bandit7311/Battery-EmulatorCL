@@ -671,3 +671,18 @@ Zwei Beobachtungen auf der Advanced-Seite, fuer spaeter vorgemerkt:
 - **774 Tests (773 bestanden, 1 uebersprungen wie immer)**, stabil mit `--gtest_shuffle` (3 Seeds). clang-format sauber.
 - **Patch** `zoe_komplett_v34.patch` (11 Dateien gegen dala v13.6.0, 6086 Zeilen), verifiziert mit `git apply --check -R`. Ersetzt v33.
 - ESP32-Build (`-Werror`) nicht gelaufen.
+
+## Offen (noch nicht gebaut, 02.12., am echten Pack gefunden): "/advanced"-Seite kann mit v33/v34 scheitern -- "Battery information could not be loaded"
+
+- **Befund (live, v34 geflasht):** Die "/advanced"-Seite zeigte "Battery information could not be loaded. Please reload this page." Andere Seiten (Hauptseite, Cellmonitor) funktionierten normal weiter -- kein dauerhafter Defekt, die Seite wird bei jedem Aufruf neu gebaut und wieder freigegeben.
+- **Ursache, mit echten Zahlen vermessen (nicht geschaetzt):** `get_uds_info_html() + get_uds_dtc_html()` wird als **ein einzelner String** zusammengebaut (`content.reserve(5000)`, viel kleiner als noetig). Gemessen (voll ausgefuellte Seite, 96 Zellen gelesen):
+  - v30 (vor diesem Build-Block): **16.868 Bytes**
+  - v34 (jetzt): **21.312 Bytes** (+4.444 Bytes durch diesen Build-Block)
+  - Davon: **~2.676 Bytes** die neue Settings-Zeile (Punkt 5), **~1.440 Bytes** die gelbe E78-Kurve (Punkt 4, 1.261 Polyline + 179 Achsenbeschriftung).
+  - `render_error` (`advanced_battery_html.cpp:104`) wird gezeigt, sobald dieser String leer bleibt -- Arduino/ESP32-`String` liefert bei einer fehlgeschlagenen (z. B. durch Heap-Fragmentierung nicht verfuegbaren) zusammenhaengenden Speicheranforderung einen leeren String zurueck, ohne Absturz. v30 lag mit 16,9 KB vermutlich schon nahe an der Grenze, die zusaetzlichen 4,4 KB haben es wahrscheinlich darueber geschoben.
+- **Vorgeschlagener Fix (noch nicht gebaut, Nutzer: "nein, wir merken uns das aber"):**
+  1. Settings-Zeile (Punkt 5): die 9 Felder wiederholen lange Inline-Styles einzeln (Label-, Wrapper-, Input-Style). Auf kurze CSS-Klassen umstellen (einmal definiert, nur noch `class='...'` referenziert) -- optisch keine Aenderung, grob **~1.000 Bytes** gespart.
+  2. Gelbe Kurve (Punkt 4): aktuell 95 Punkte mit einer Nachkommastelle. Auf jeden 2. Punkt (48 statt 95) plus ganze Zahlen statt Nachkommastellen reduzieren -- optisch kaum sichtbar, grob **~900 Bytes** gespart.
+  3. Zusammen ca. **1,9 KB** Ersparnis (von +4,4 KB auf ca. +2,5 KB ueber dem v30-Stand). Die bestehende blaue Kurve und der Rest der Seite werden dabei nicht angefasst.
+- **Nicht untersucht:** ob v30 selbst (16,9 KB) schon gelegentlich an der Grenze war, bevor dieser Build-Block dazukam -- nicht vom Nutzer gemeldet, aber auch nicht ausgeschlossen.
+- Noch nicht gebaut, wartet auf "bauen".
