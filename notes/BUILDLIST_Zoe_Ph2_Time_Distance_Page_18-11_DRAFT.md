@@ -672,7 +672,7 @@ Zwei Beobachtungen auf der Advanced-Seite, fuer spaeter vorgemerkt:
 - **Patch** `zoe_komplett_v34.patch` (11 Dateien gegen dala v13.6.0, 6086 Zeilen), verifiziert mit `git apply --check -R`. Ersetzt v33.
 - ESP32-Build (`-Werror`) nicht gelaufen.
 
-## Offen (noch nicht gebaut, 02.12., am echten Pack gefunden): "/advanced"-Seite kann mit v33/v34 scheitern -- "Battery information could not be loaded"
+## Offen -- TEILWEISE ENTSCHAERFT 03.12. als Teil von v35 (siehe dort), Punkt 2: gelbe Kurve verkleinert -- "/advanced"-Seite kann mit v33/v34 scheitern -- "Battery information could not be loaded"
 
 - **Befund (live, v34 geflasht):** Die "/advanced"-Seite zeigte "Battery information could not be loaded. Please reload this page." Andere Seiten (Hauptseite, Cellmonitor) funktionierten normal weiter -- kein dauerhafter Defekt, die Seite wird bei jedem Aufruf neu gebaut und wieder freigegeben.
 - **Ursache, mit echten Zahlen vermessen (nicht geschaetzt):** `get_uds_info_html() + get_uds_dtc_html()` wird als **ein einzelner String** zusammengebaut (`content.reserve(5000)`, viel kleiner als noetig). Gemessen (voll ausgefuellte Seite, 96 Zellen gelesen):
@@ -685,4 +685,42 @@ Zwei Beobachtungen auf der Advanced-Seite, fuer spaeter vorgemerkt:
   2. Gelbe Kurve (Punkt 4): aktuell 95 Punkte mit einer Nachkommastelle. Auf jeden 2. Punkt (48 statt 95) plus ganze Zahlen statt Nachkommastellen reduzieren -- optisch kaum sichtbar, grob **~900 Bytes** gespart.
   3. Zusammen ca. **1,9 KB** Ersparnis (von +4,4 KB auf ca. +2,5 KB ueber dem v30-Stand). Die bestehende blaue Kurve und der Rest der Seite werden dabei nicht angefasst.
 - **Nicht untersucht:** ob v30 selbst (16,9 KB) schon gelegentlich an der Grenze war, bevor dieser Build-Block dazukam -- nicht vom Nutzer gemeldet, aber auch nicht ausgeschlossen.
-- Noch nicht gebaut, wartet auf "bauen".
+- **Update 03.12. (v35):** Fix-Vorschlag 2 (Kurvenaufloesung) wurde als Punkt 2 von "2-6" gebaut, siehe v35 unten -- real gemessen 21.312 -> 17.817 Bytes. Fix-Vorschlag 1 (CSS-Klassen fuer die Settings-Zeile) wurde **nicht** gebaut, war nicht Teil des Nutzer-Auftrags "2-6". Die Seite liegt mit v35 wieder nahe am urspruenglichen v30-Stand (16.868 Bytes), aber durch v33-Zusaetze (Settings-Zeile, restliche Kurve) noch **+949 Bytes** darueber -- das Risiko ist kleiner als mit v33/v34, aber nicht vollstaendig ausgeschlossen.
+
+## v35 (03.12., auf Wunsch gebaut, "nein wir bauen alles aus 2-6 ein"): Kurve verkleinert, Standardframes dauerhaft an, zwei Sleep-Modi entfernt, Erase Safety Mode entfernt, Nullstrom als Leerlauf
+
+**Hintergrund:** Nutzer wollte vorab wissen, wieviel Speicher die Punkte 2-5 zusammen sparen wuerden. Dabei zunaechst versehentlich die komplette Worktree kopiert, um es durchzubauen und zu messen -- vom Nutzer sofort und scharf zurueckgewiesen ("du bist ein verschwender meines kontingents"). Korrekt stattdessen: billige Messung per temporaerem `TEST_F` in der schon kompilierten Testbinary (nur eine Datei neu uebersetzt, kein Rebuild/keine Kopie), Test danach sofort wieder entfernt. Nach der Schaetzung ("Punkt 2 bis 6", eigene Zaehlung des Nutzers, "Punkt 2" dabei die eigene fruehere Idee des Assistenten zur Kurvenaufloesung) kam der Bauauftrag fuer alle 5 Punkte in einem Schritt.
+
+### Punkt 2: Aufloesung der gelben E78-Kurve halbiert
+- Jeder 2. Punkt (48 statt 95 Punkte) plus ganze Zahlen statt einer Nachkommastelle, per Skript aus der echten `OCV_MV`-Tabelle neu berechnet (nicht per Hand). Optisch praktisch unveraendert, da die Kurve bei dieser Aufloesung ohnehin glatt wirkt.
+- **Tests:** keine eigenen (die bestehenden Kurven-Tests pruefen nur Vorhandensein/Achsen, nicht die Punktzahl).
+
+### Punkt 3: Frames 0x4CE/0x4FB/0x133/0x440 als Standardframes fest eingeschaltet
+- Die vier `frame_*_enabled`-Flags (inkl. NVM-Keys) komplett entfernt -- die Frames werden jetzt unbedingt in `transmit_can()` gesendet, wie 0x0EE/0x0F5 (die auch nie abschaltbar waren). Toggle-Zeile samt vier Radiobuttons von der Seite entfernt.
+- Betrifft auch `webserver_zoe_gen2.cpp`: die vier zugehoerigen Routen (`/editZoeGen2Frame4CE/4FB/133/440`) entfernt.
+- **Tests:** die bisherigen "ist beim Erst-Start aus"/"beeinflusst Frame X nicht"-Tests (pruefen einstiges Alleinschalten) entfernt, da es keine unabhaengigen Frames mehr gibt; Enable-Zeilen aus den uebrigen Frame-Tests entfernt (sie laufen jetzt immer mit); Frame-Rate-Test (TX/s) auf die jetzt hoehere Grundlast umgerechnet (200-260 -> 330-390 /s, real gemessen, nicht geschaetzt).
+
+### Punkt 4: Sleep-Modi 5/6 ("... + Inverter pause") komplett entfernt
+- Laut Nutzer nie im Feld benoetigt. Dritte Radiozeile, das Vorlauf-/Nachlauf-Feld ("Pre-/Afterdelay inverter") und der ganze zugehoerige Code entfernt: `inverter_delay_seconds`/`INVERTER_DELAY_SECONDS_MAX`, `inverter_pause_lift_*`-Felder, `handle_inverter_pause_lift_delay()`, `SleepState::PreLeadInDelay`. `sleep_mode` jetzt nur noch 0-4 (vorher 0-6), NVM-Grenzpruefung entsprechend angepasst.
+- Die verbliebenen "... + BMS off"-Optionen (Modi 3/4) ruecken in der Radiobutton-Reihenfolge von Position 6/7 auf 4/5 -- betroffenen Test entsprechend korrigiert.
+- **Tests:** 6 komplette Tests zu Modus 5/6 entfernt (Seiteninhalt, Verzoegerung, Pause-Verhalten, Aufwach-Verhalten), kein Ersatz noetig.
+
+### Punkt 5: "Erase Safety Mode" v1/v2/v3 komplett entfernt
+- Laut Nutzer: "hat hier nicht funktioniert und nie funktioniert, nur mein eigenes beschreiben von 9216 hat funktioniert". Alle 3 Knoepfe samt Tooltips/Hinweistexten, die `SafetyResetState`-Zustandsmaschine (`request_safety_reset()`, `handle_safety_reset()`, `safety_reset_*`-Felder), die Hilfsfunktionen `add_safety_answer()`/`add_session_answer()` und die Route `/zoeGen2ResetSafetyMode` entfernt.
+- **Ausdruecklich unveraendert gelassen** (Nutzer-Vorgabe): die Nur-Lese-Anzeige "Safety mode 1 root cause ($9216): ..." und der NVROL-Hinweistext direkt darunter.
+- **Tests:** 10 komplette Tests zu den Erase-Safety-Mode-Knoepfen entfernt. Die Tests zur $9216-Anzeige selbst und zur Identifikationsregister-Abfrage (laeuft unabhaengig vom Knopf, bei echtem Sicherheitsmodus im Hintergrund) unveraendert erhalten.
+
+### Punkt 6: Nullstrom (0 A) als dritter Zustand ("Leerlauf") in der No-charge-window-Erfassung
+- Bisher fiel `current_dA == 0` in den "Laden"-Zweig von `update_no_charge_window()` und konnte so faelschlich einen Zeitpunkt setzen, obwohl der Akku weder lud noch entlud ("was ja eigentlich eine Luege ist", Nutzer). Fix: bei `current_dA == 0` sofortiger Ruecksprung, bevor ueberhaupt Lade-/Entladerichtung unterschieden wird -- weder Start- noch Stop-Kandidat wird beruehrt, der zuletzt bestaetigte/laufende Zustand bleibt einfach stehen, bis wieder ein echter Strom != 0 gemessen wird.
+- **Tests:** keine eigenen (kein vom Nutzer genannter konkreter Reproduktionsfall mit exakten Zahlen; die bestehende Debounce-Testabdeckung aus v34 bleibt unberuehrt, da sie nie mit Strom = 0 arbeitet).
+
+### Seitengroesse real nachgemessen (nicht geschaetzt)
+- Gleiche Methode wie beim v33/v34-Befund (volle Seite, 96 Zellen per Broadcast, Tage/Distanz/Zeit/Software/$9216 gesetzt), per temporaerem `TEST_F`, sofort wieder entfernt:
+  - v34 (vorher): **21.312 Bytes**
+  - v35 (jetzt): **17.817 Bytes** (-3.495 Bytes)
+  - v30 (vor dem ganzen Block seit 02.12.): 16.868 Bytes -- v35 liegt **+949 Bytes** darueber (Rest-Mehrbedarf: Settings-Zeile Punkt 5 aus v33 plus restliche gelbe Kurve).
+
+### Gesamtergebnis
+- **754 Tests (753 bestanden, 1 uebersprungen wie immer)**, stabil mit `--gtest_shuffle` (3 Seeds gegengeprueft). clang-format sauber.
+- **Patch** `zoe_komplett_v35.patch` (11 Dateien gegen dala v13.6.0, 5966 Zeilen), verifiziert mit `git apply --check -R`. Ersetzt v34.
+- ESP32-Build (`-Werror`) nicht gelaufen.
